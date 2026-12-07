@@ -1,0 +1,2079 @@
+```html
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>ProDSP Audio Player - OTG & Parametric EQ</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            dsp: {
+              bg: '#0a0c10',
+              panel: '#12161f',
+              card: '#181e29',
+              border: '#262f40',
+              accent: '#3b82f6',
+              amber: '#f59e0b',
+              red: '#ef4444',
+              green: '#10b981'
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    body {
+      background-color: #0a0c10;
+      color: #f1f5f9;
+      overflow-x: hidden;
+    }
+    /* Custom Fader Track & Thumb */
+    .fader-container {
+      touch-action: none;
+    }
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #12161f;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #2d3748;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #4a5568;
+    }
+    /* Range sliders for EQ */
+    input[type="range"].eq-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      background: #1e2533;
+      height: 8px;
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"].eq-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #3b82f6;
+      cursor: pointer;
+      border: 2px solid #ffffff;
+      box-shadow: 0 0 10px rgba(59, 130, 246, 0.6);
+    }
+    @keyframes spinSlow {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .animate-spin-slow {
+      animation: spinSlow 14s linear infinite;
+    }
+    .paused-spin {
+      animation-play-state: paused;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between bg-dsp-bg text-slate-100 font-sans">
+
+  <!-- TOP HEADER BAR -->
+  <header class="bg-dsp-panel border-b border-dsp-border px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 sticky top-0 z-30 shadow-lg">
+    <div class="flex items-center gap-2.5">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center shadow-md shadow-blue-500/20">
+        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/>
+        </svg>
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="font-extrabold text-base sm:text-lg tracking-tight text-white leading-none">PRO<span class="text-blue-500">DSP</span> PLAYER</h1>
+          <span id="premiumBadge" onclick="openPremiumModal()" class="cursor-pointer text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-amber-400 border border-amber-500/40 hover:bg-slate-700 transition">
+            GRÁTIS • LIBERAR PRO
+          </span>
+        </div>
+        <p id="resumeStatusText" class="text-[11px] text-slate-400 mt-0.5">Memória de sessão ativa</p>
+      </div>
+    </div>
+
+    <!-- Action Controls: OTG Simulator, Folder Picker, Config -->
+    <div class="flex items-center gap-2">
+      <!-- OTG USB Status Toggle -->
+      <button id="otgToggleBtn" onclick="toggleOtgConnection()" title="Simular conexão/desconexão de Pendrive OTG"
+        class="flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-bold border transition bg-emerald-950/50 border-emerald-500/40 text-emerald-400 hover:bg-emerald-900/50">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 2v14m0-14l-3 3m3-3l3 3M8 10v3a4 4 0 004 4v0a4 4 0 004-4v-3m-4 7v5m-3 0h6"/>
+        </svg>
+        <span id="otgStatusLabel" class="hidden sm:inline">OTG CONECTADO</span>
+        <span class="sm:hidden">OTG</span>
+      </button>
+
+      <!-- Load Folder / Files -->
+      <button onclick="openLibraryModal()" class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-md shadow-blue-600/20 transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/>
+        </svg>
+        <span>PASTAS</span>
+      </button>
+
+      <!-- EQ Button -->
+      <button onclick="handleOpenEq()" class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-dsp-card hover:bg-slate-800 border border-dsp-border text-slate-200 transition">
+        <svg class="w-4 h-4 text-blue-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/>
+        </svg>
+        <span>EQ 5B</span>
+      </button>
+
+      <!-- Config Button -->
+      <button onclick="handleOpenConfig()" class="p-2 rounded-xl bg-dsp-card hover:bg-slate-800 border border-dsp-border text-slate-300 transition" title="Configurações">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- TOAST / NOTIFICATION BANNER (No alert() used!) -->
+  <div id="toastBanner" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md px-4 py-3 rounded-2xl shadow-2xl border flex items-center gap-3 transition-all duration-300">
+    <div id="toastIcon" class="shrink-0"></div>
+    <div class="flex-1 text-sm font-semibold" id="toastMessage">Mensagem</div>
+    <button onclick="hideToast()" class="text-slate-400 hover:text-white p-1">✕</button>
+  </div>
+
+  <!-- MAIN WORKSPACE (Adapts to Right-Handed or Left-Handed Fader Layout) -->
+  <main id="mainWorkspace" class="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-4 flex flex-col lg:flex-row gap-3 sm:gap-4">
+
+    <!-- LEFT / CENTER AREA: RTA Spectrum, Track Info, Album Cover, Playback Controls -->
+    <section id="deckColumn" class="flex-1 flex flex-col gap-3 sm:gap-4 min-w-0">
+
+      <!-- RTA SPECTRUM ANALYZER + LIVE EQ CURVE -->
+      <div class="bg-dsp-panel border border-dsp-border rounded-2xl p-3 shadow-xl flex flex-col">
+        <div class="flex items-center justify-between mb-2">
+          <div class="flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-blue-500 animate-pulse"></span>
+            <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-300">Analisador de Espectro (RTA) & Curva EQ</h2>
+          </div>
+          <div class="flex items-center gap-2">
+            <!-- Loudness Toggle Button -->
+            <button id="loudnessBtn" onclick="toggleLoudness()"
+              class="px-3 py-1 rounded-xl text-xs font-extrabold tracking-wide border transition flex items-center gap-1.5 bg-dsp-card border-dsp-border text-slate-400 hover:text-white">
+              <span id="loudnessDot" class="w-2 h-2 rounded-full bg-slate-600"></span>
+              LOUDNESS
+            </button>
+            <button onclick="handleOpenEq()" class="px-2.5 py-1 rounded-xl text-xs font-bold bg-blue-600/20 text-blue-400 border border-blue-500/30 hover:bg-blue-600/30 transition">
+              AJUSTAR EQ
+            </button>
+          </div>
+        </div>
+
+        <div class="relative w-full h-44 sm:h-52 bg-[#07090d] rounded-xl border border-slate-800/90 overflow-hidden">
+          <canvas id="rtaCanvas" class="w-full h-full block"></canvas>
+          <!-- Frequency Scale Overlay -->
+          <div class="absolute bottom-1 left-2 right-2 flex justify-between text-[10px] font-mono text-slate-500 pointer-events-none">
+            <span>20Hz</span>
+            <span>60Hz</span>
+            <span>250Hz</span>
+            <span>1kHz</span>
+            <span>4kHz</span>
+            <span>12kHz</span>
+            <span>20kHz</span>
+          </div>
+          <!-- Loudness boost readout -->
+          <div id="loudnessBadge" class="hidden absolute top-2 left-2 px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-mono font-bold">
+            LOUDNESS ATIVO: +0.0 dB
+          </div>
+        </div>
+      </div>
+
+      <!-- NOW PLAYING CARD (Large readable fonts, Cover Art, Folder Navigation, Seek Bar) -->
+      <div class="bg-dsp-panel border border-dsp-border rounded-2xl p-4 sm:p-5 shadow-xl flex-1 flex flex-col justify-between gap-4">
+        
+        <!-- Folder Navigation Bar -->
+        <div class="flex items-center justify-between gap-2 bg-dsp-card px-3 py-2 rounded-xl border border-dsp-border">
+          <button onclick="prevFolder()" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1 transition" title="Pasta Anterior">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+            <span class="hidden sm:inline">Pasta Ant.</span>
+          </button>
+
+          <div onclick="openLibraryModal()" class="cursor-pointer flex-1 text-center truncate px-2">
+            <div class="text-[10px] uppercase tracking-wider text-blue-400 font-bold">Pasta Atual (<span id="folderCounter">1/2</span>)</div>
+            <div id="currentFolderName" class="text-sm sm:text-base font-extrabold text-white truncate">01 - Demonstração Áudio Hi-Fi</div>
+          </div>
+
+          <button onclick="nextFolder()" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1 transition" title="Próxima Pasta">
+            <span class="hidden sm:inline">Próx. Pasta</span>
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+
+        <!-- Album Cover & Large Track Info -->
+        <div class="flex flex-col sm:flex-row items-center gap-4 sm:gap-5 my-auto">
+          <!-- Vinyl / Cover Art Container -->
+          <div class="relative w-28 h-28 sm:w-36 sm:h-36 shrink-0 rounded-2xl bg-gradient-to-br from-slate-800 to-slate-950 border-2 border-slate-700 shadow-2xl flex items-center justify-center overflow-hidden">
+            <img id="coverImage" src="" alt="Capa do Álbum" class="hidden w-full h-full object-cover">
+            <!-- Generated Vinyl Art Fallback -->
+            <div id="vinylFallback" class="w-24 h-24 sm:w-32 sm:h-32 rounded-full bg-gradient-to-tr from-zinc-950 via-zinc-800 to-zinc-900 border-4 border-zinc-700 flex items-center justify-center animate-spin-slow paused-spin shadow-inner">
+              <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 border-2 border-white/30 flex items-center justify-center">
+                <div class="w-3 h-3 rounded-full bg-dsp-bg"></div>
+              </div>
+            </div>
+            <span id="trackFormatBadge" class="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-mono font-bold text-blue-400 border border-blue-500/30">
+              DSP SYNTH
+            </span>
+          </div>
+
+          <!-- Track Title, Artist & Quick Search Trigger -->
+          <div class="flex-1 text-center sm:text-left min-w-0 w-full">
+            <div class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400 text-xs font-bold mb-1.5">
+              <span id="trackIndexIndicator">Faixa 1 de 3</span>
+              <span>•</span>
+              <span id="sourceTypeIndicator">Memória Interna</span>
+            </div>
+            <h3 id="trackTitle" class="text-xl sm:text-2xl lg:text-3xl font-extrabold text-white tracking-tight leading-snug line-clamp-2">
+              Subgrave & Sintetizador Teste
+            </h3>
+            <p id="trackArtist" class="text-sm sm:text-base font-medium text-slate-400 mt-1 truncate">
+              Gerador de Áudio Interno • 48kHz / 24-bit
+            </p>
+
+            <!-- Quick Search Bar -->
+            <div class="mt-3 relative">
+              <input type="text" id="quickSearchInput" oninput="handleSearch(this.value)" onfocus="openLibraryModal(true)"
+                placeholder="Buscar música em todas as pastas..."
+                class="w-full bg-dsp-bg border border-dsp-border focus:border-blue-500 rounded-xl pl-9 pr-3 py-2 text-sm text-white placeholder-slate-500 outline-none transition">
+              <svg class="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <!-- Progress Bar & Timers -->
+        <div class="space-y-1.5">
+          <div id="progressBarContainer" onclick="seekAudio(event)" class="w-full h-3 bg-slate-800 rounded-full cursor-pointer relative overflow-hidden group">
+            <div id="progressBarFill" class="h-full bg-gradient-to-r from-blue-600 to-cyan-400 rounded-full w-0 transition-all duration-100"></div>
+          </div>
+          <div class="flex justify-between text-xs sm:text-sm font-mono font-bold text-slate-400">
+            <span id="currentTimeLabel">00:00</span>
+            <span id="totalTimeLabel">00:00</span>
+          </div>
+        </div>
+
+        <!-- Primary Transport Controls (Large Touch Targets) -->
+        <div class="flex items-center justify-between sm:justify-center gap-2 sm:gap-5 pt-1">
+          <!-- Shuffle -->
+          <button id="shuffleBtn" onclick="toggleShuffle()" class="p-3 rounded-2xl bg-dsp-card border border-dsp-border text-slate-400 hover:text-white transition" title="Modo Aleatório">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>
+            </svg>
+          </button>
+
+          <!-- Previous Track / Previous Folder -->
+          <button onclick="prevTrack()" class="p-3.5 sm:p-4 rounded-2xl bg-dsp-card hover:bg-slate-800 border border-dsp-border text-white active:scale-95 transition" title="Anterior">
+            <svg class="w-6 h-6 sm:w-7 sm:h-7" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/>
+            </svg>
+          </button>
+
+          <!-- Play / Pause -->
+          <button id="playPauseBtn" onclick="togglePlayPause()" class="p-4 sm:p-5 rounded-3xl bg-gradient-to-br from-blue-500 to-blue-700 hover:from-blue-400 hover:to-blue-600 text-white shadow-xl shadow-blue-600/30 active:scale-95 transition">
+            <svg id="playIcon" class="w-8 h-8 sm:w-9 sm:h-9" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M8 5v14l11-7z"/>
+            </svg>
+            <svg id="pauseIcon" class="hidden w-8 h-8 sm:w-9 sm:h-9" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>
+            </svg>
+          </button>
+
+          <!-- Next Track / Auto Next Folder -->
+          <button onclick="nextTrack()" class="p-3.5 sm:p-4 rounded-2xl bg-dsp-card hover:bg-slate-800 border border-dsp-border text-white active:scale-95 transition" title="Próxima">
+            <svg class="w-6 h-6 sm:w-7 sm:h-7" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/>
+            </svg>
+          </button>
+
+          <!-- Repeat -->
+          <button id="repeatBtn" onclick="toggleRepeat()" class="p-3 rounded-2xl bg-dsp-card border border-dsp-border text-slate-400 hover:text-white transition relative" title="Repetir">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+            </svg>
+            <span id="repeatOneBadge" class="hidden absolute -top-1 -right-1 w-4 h-4 rounded-full bg-blue-500 text-[10px] font-bold text-white flex items-center justify-center">1</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT / LEFT CONSOLE COLUMN: STEREO LED VU METERS + MASTER dB FADER (-40dB to +10dB) -->
+    <aside id="mixerColumn" class="w-full lg:w-80 shrink-0 bg-dsp-panel border border-dsp-border rounded-2xl p-3.5 sm:p-4 shadow-xl flex flex-col justify-between gap-3">
+      
+      <!-- Header with dB Readout & Hardware Volume Hint -->
+      <div class="flex items-center justify-between border-b border-dsp-border pb-2.5">
+        <div>
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 block">Volume Master</span>
+          <span class="text-[10px] text-slate-500">Teclas ↑/↓ simulam botões laterais</span>
+        </div>
+        <div id="dbReadoutBox" class="px-3 py-1 rounded-xl bg-[#07090d] border border-slate-800 text-right">
+          <span id="masterDbValue" class="font-mono text-xl sm:text-2xl font-extrabold text-blue-400">-6.0 dB</span>
+        </div>
+      </div>
+
+      <!-- VU METERS (L & R) + FADER CONSOLE -->
+      <div class="flex-1 flex items-stretch justify-around gap-3 py-1 min-h-[290px] sm:min-h-[340px]">
+        
+        <!-- STEREO LED VU METER PANEL -->
+        <div class="flex flex-col items-center bg-[#07090d] border border-slate-800/90 rounded-2xl px-3 py-2.5 shadow-inner">
+          <div class="text-[10px] font-mono font-bold text-slate-400 mb-1.5 tracking-widest">VU LED (dB)</div>
+          
+          <div class="flex-1 flex items-center gap-2.5">
+            <!-- Channel L LEDs -->
+            <div class="flex flex-col items-center h-full">
+              <div id="vuMeterL" class="flex-1 flex flex-col-reverse justify-between gap-[3px] w-4 sm:w-5 py-1"></div>
+              <span class="text-[11px] font-mono font-extrabold text-slate-300 mt-1.5">L</span>
+            </div>
+
+            <!-- dB Scale Markings between L and R -->
+            <div class="h-full flex flex-col justify-between py-1 text-[9px] font-mono font-bold text-slate-500 text-center select-none">
+              <span class="text-red-400">+10</span>
+              <span class="text-red-400">+6</span>
+              <span class="text-amber-400">+3</span>
+              <span class="text-amber-400">0</span>
+              <span>-6</span>
+              <span>-12</span>
+              <span>-20</span>
+              <span>-30</span>
+              <span>-40</span>
+            </div>
+
+            <!-- Channel R LEDs -->
+            <div class="flex flex-col items-center h-full">
+              <div id="vuMeterR" class="flex-1 flex flex-col-reverse justify-between gap-[3px] w-4 sm:w-5 py-1"></div>
+              <span class="text-[11px] font-mono font-extrabold text-slate-300 mt-1.5">R</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- MASTER dB FADER (-40 dB to +10 dB) -->
+        <div class="flex-1 flex flex-col items-center bg-[#07090d] border border-slate-800/90 rounded-2xl px-3 py-2.5 relative">
+          <div class="flex items-center gap-1 mb-1">
+            <span class="text-[10px] font-mono font-extrabold text-amber-400">BOOST +10dB</span>
+            <span class="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300 font-bold">PRO</span>
+          </div>
+
+          <!-- Interactive Vertical Fader Track -->
+          <div id="faderTrackArea" class="fader-container relative flex-1 w-full max-w-[90px] flex justify-center items-center my-1 cursor-ns-resize">
+            
+            <!-- Scale Ticks Left & Right -->
+            <div class="absolute inset-y-2 left-1 flex flex-col justify-between text-[9px] font-mono text-slate-500 pointer-events-none">
+              <span class="text-amber-400 font-bold">+10</span>
+              <span class="text-amber-400">+5</span>
+              <span class="text-white font-bold">0 dB</span>
+              <span>-10</span>
+              <span>-20</span>
+              <span>-30</span>
+              <span>-40</span>
+            </div>
+
+            <!-- Center Groove Track -->
+            <div class="w-3 h-full rounded-full bg-slate-900 border border-slate-700 relative overflow-hidden">
+              <!-- Premium Boost Zone (+0dB to +10dB = top 20% of track) -->
+              <div class="absolute top-0 inset-x-0 h-[20%] bg-amber-500/25 border-b border-amber-500/60"></div>
+              <!-- Active Level Fill -->
+              <div id="faderActiveFill" class="absolute bottom-0 inset-x-0 bg-gradient-to-t from-blue-600 via-blue-400 to-amber-400" style="height: 68%;"></div>
+            </div>
+
+            <!-- 0 dB Unity Detent Line -->
+            <div class="absolute left-2 right-2 top-[20%] border-t border-dashed border-white/40 pointer-events-none"></div>
+
+            <!-- Fader Cap (Knob) -->
+            <div id="faderKnob" style="top: 32%;"
+              class="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 w-14 h-9 rounded-lg bg-gradient-to-b from-slate-200 via-slate-300 to-slate-400 border-2 border-slate-900 shadow-[0_4px_14px_rgba(0,0,0,0.85)] flex flex-col items-center justify-center gap-0.5 pointer-events-none transition-[top] duration-75">
+              <div class="w-9 h-[2px] bg-slate-600"></div>
+              <div class="w-9 h-[2px] bg-blue-600"></div>
+              <div class="w-9 h-[2px] bg-slate-600"></div>
+            </div>
+          </div>
+
+          <!-- Quick Hardware Volume Step Buttons (- / 0dB / +) -->
+          <div class="grid grid-cols-3 gap-1.5 w-full mt-1">
+            <button onclick="stepVolumeDb(-2)" class="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-mono font-bold text-slate-200 active:scale-95 transition">-2dB</button>
+            <button onclick="setVolumeDb(0)" class="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-mono font-bold text-blue-400 active:scale-95 transition">0dB</button>
+            <button onclick="stepVolumeDb(2)" class="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-mono font-bold text-amber-400 active:scale-95 transition">+2dB</button>
+          </div>
+        </div>
+
+      </div>
+    </aside>
+
+  </main>
+
+  <!-- FREE TIER AD BANNER (Hidden when Premium is active) -->
+  <footer id="freeAdBanner" class="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 border-t border-indigo-500/30 px-4 py-2.5">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <span class="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-bold text-slate-400 border border-slate-700">ANÚNCIO</span>
+        <p class="text-xs sm:text-sm text-slate-200 font-medium">
+          Desbloqueie o <strong class="text-amber-400">Boost +10 dB</strong>, <strong class="text-blue-400">EQ Paramétrico de 5 Bandas</strong> e <strong class="text-emerald-400">Modo Canhoto</strong> sem anúncios!
+        </p>
+      </div>
+      <button onclick="openPremiumModal()" class="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs shadow-md transition">
+        LIBERAR AGORA
+      </button>
+    </div>
+  </footer>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 1: LIBRARY, FOLDERS & REAL-TIME SEARCH                          -->
+  <!-- ===================================================================== -->
+  <div id="libraryModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-dsp-panel border border-dsp-border rounded-3xl w-full max-w-3xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="p-4 border-b border-dsp-border flex items-center justify-between">
+        <div>
+          <h3 class="text-lg font-extrabold text-white">Pastas & Biblioteca (Interna / Pendrive OTG)</h3>
+          <p class="text-xs text-slate-400">Selecione uma pasta inteira do dispositivo ou navegue pelas faixas</p>
+        </div>
+        <button onclick="closeModal('libraryModal')" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300">✕</button>
+      </div>
+
+      <!-- Folder / File Picker Buttons -->
+      <div class="p-4 bg-dsp-card/60 border-b border-dsp-border flex flex-wrap gap-2.5">
+        <label class="cursor-pointer flex-1 min-w-[180px] flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm shadow-lg transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/>
+          </svg>
+          <span>Selecionar Pasta (Celular/OTG)</span>
+          <input type="file" id="folderPickerInput" webkitdirectory directory multiple accept="audio/*" class="hidden" onchange="handleFilesSelected(this.files, true)">
+        </label>
+
+        <label class="cursor-pointer flex-1 min-w-[180px] flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold text-sm transition">
+          <svg class="w-5 h-5 text-blue-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2z"/>
+          </svg>
+          <span>Adicionar Arquivos de Áudio</span>
+          <input type="file" id="filePickerInput" multiple accept="audio/*" class="hidden" onchange="handleFilesSelected(this.files, false)">
+        </label>
+      </div>
+
+      <!-- Search inside Library -->
+      <div class="px-4 pt-3">
+        <input type="text" id="modalSearchInput" oninput="handleSearch(this.value)"
+          placeholder="Buscar música por nome em qualquer pasta..."
+          class="w-full bg-dsp-bg border border-dsp-border focus:border-blue-500 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none">
+      </div>
+
+      <!-- Folders Tabs & Track List -->
+      <div class="p-4 flex-1 overflow-y-auto space-y-4">
+        <!-- Folder Pills -->
+        <div>
+          <div class="text-xs font-bold uppercase text-slate-400 mb-2">Pastas Carregadas</div>
+          <div id="folderListContainer" class="flex flex-wrap gap-2"></div>
+        </div>
+
+        <!-- Tracks in Selected Folder or Search Results -->
+        <div>
+          <div id="trackListHeader" class="text-xs font-bold uppercase text-slate-400 mb-2">Músicas na Pasta</div>
+          <div id="trackListContainer" class="space-y-1.5"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 2: 5-BAND PARAMETRIC EQUALIZER (20 Hz to 20 kHz)                -->
+  <!-- ===================================================================== -->
+  <div id="eqModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-dsp-panel border border-dsp-border rounded-3xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="p-4 border-b border-dsp-border flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5">
+          <h3 class="text-lg font-extrabold text-white">Equalizador Paramétrico 5 Bandas</h3>
+          <span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[11px] font-bold border border-amber-500/30">PRO DSP</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <!-- Presets -->
+          <select id="eqPresetSelect" onchange="applyEqPreset(this.value)" class="bg-dsp-card border border-dsp-border rounded-xl px-3 py-1.5 text-xs font-bold text-white outline-none">
+            <option value="flat">Preset: Flat (Plano)</option>
+            <option value="automotive">Preset: Som Automotivo (Sub + Brilho)</option>
+            <option value="bass">Preset: Bass Boost Profundo</option>
+            <option value="vocal">Preset: Voz & Clareza</option>
+          </select>
+          <button onclick="resetEqFlat()" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300">Reset</button>
+          <button onclick="closeModal('eqModal')" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300">✕</button>
+        </div>
+      </div>
+
+      <div class="p-4 overflow-y-auto space-y-4">
+        <!-- Live EQ Curve Preview Canvas inside Modal -->
+        <div class="w-full h-36 bg-[#07090d] rounded-2xl border border-slate-800 relative overflow-hidden">
+          <canvas id="eqModalCanvas" class="w-full h-full block"></canvas>
+          <div class="absolute bottom-1 left-3 right-3 flex justify-between text-[10px] font-mono text-slate-500">
+            <span>20Hz</span><span>100Hz</span><span>500Hz</span><span>1kHz</span><span>5kHz</span><span>20kHz</span>
+          </div>
+        </div>
+
+        <!-- 5 Parametric Bands Controls -->
+        <div id="eqBandsGrid" class="grid grid-cols-1 sm:grid-cols-5 gap-3"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 3: CONFIGURAÇÕES (Canhoto/Destro & Memória de Sessão)           -->
+  <!-- ===================================================================== -->
+  <div id="configModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-dsp-panel border border-dsp-border rounded-3xl w-full max-w-md shadow-2xl overflow-hidden">
+      <div class="p-4 border-b border-dsp-border flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <h3 class="text-lg font-extrabold text-white">Configurações</h3>
+          <span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[11px] font-bold">PRO</span>
+        </div>
+        <button onclick="closeModal('configModal')" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300">✕</button>
+      </div>
+
+      <div class="p-5 space-y-5">
+        <!-- Handedness Toggle (Destro vs Canhoto) -->
+        <div class="bg-dsp-card border border-dsp-border rounded-2xl p-4">
+          <label class="block text-sm font-extrabold text-white mb-1">Ergonomia: Destros e Canhotos</label>
+          <p class="text-xs text-slate-400 mb-3">Escolha de qual lado da tela o fader de volume master e os medidores VU ficam posicionados.</p>
+          <div class="grid grid-cols-2 gap-2.5">
+            <button id="btnRightHanded" onclick="setHandedness('right')"
+              class="py-3 px-3 rounded-xl border font-bold text-sm flex items-center justify-center gap-2 transition bg-blue-600 border-blue-400 text-white">
+              <span>Destro (Direita)</span>
+            </button>
+            <button id="btnLeftHanded" onclick="setHandedness('left')"
+              class="py-3 px-3 rounded-xl border font-bold text-sm flex items-center justify-center gap-2 transition bg-dsp-bg border-dsp-border text-slate-300 hover:text-white">
+              <span>Canhoto (Esquerda)</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Auto-Resume Info -->
+        <div class="bg-dsp-card border border-dsp-border rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <div class="text-sm font-extrabold text-white">Continua de onde parou</div>
+            <div class="text-xs text-slate-400">Salva faixa, volume em dB, EQ e Loudness automaticamente</div>
+          </div>
+          <span class="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-400 text-xs font-bold border border-emerald-500/30">ATIVO</span>
+        </div>
+
+        <!-- Permissions Info -->
+        <div class="text-xs text-slate-400 bg-dsp-bg p-3 rounded-xl border border-dsp-border">
+          <strong class="text-slate-200">Permissões utilizadas:</strong> Acesso às pastas selecionadas (memória interna ou pendrive OTG), controles de mídia e conexão para validação de licença.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 4: VERSÃO GRATUITA VS PREMIUM (Rewarded Ad 1h / Google Play)    -->
+  <!-- ===================================================================== -->
+  <div id="premiumModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="bg-dsp-panel border border-amber-500/40 rounded-3xl w-full max-w-md shadow-2xl overflow-hidden">
+      <div class="bg-gradient-to-r from-amber-600/20 via-amber-500/10 to-blue-600/20 p-5 border-b border-dsp-border flex items-center justify-between">
+        <div>
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-amber-400">Recursos Profissionais</span>
+          <h3 class="text-xl font-extrabold text-white mt-0.5">ProDSP Premium</h3>
+        </div>
+        <button onclick="closeModal('premiumModal')" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300">✕</button>
+      </div>
+
+      <div class="p-5 space-y-4">
+        <ul class="space-y-2 text-sm text-slate-300">
+          <li class="flex items-center gap-2"><span class="text-amber-400 font-bold">✓</span> Fader com reforço de até <strong>+10 dB</strong> acima de 0 dB</li>
+          <li class="flex items-center gap-2"><span class="text-amber-400 font-bold">✓</span> Equalizador Paramétrico completo de <strong>5 bandas</strong></li>
+          <li class="flex items-center gap-2"><span class="text-amber-400 font-bold">✓</span> Tela de Configurações (Modo Canhoto / Destro)</li>
+          <li class="flex items-center gap-2"><span class="text-amber-400 font-bold">✓</span> Remoção total dos anúncios</li>
+        </ul>
+
+        <!-- Option 1: Watch Rewarded Video Ad (1 hour free, up to 5x/day) -->
+        <div class="bg-dsp-card border border-dsp-border rounded-2xl p-4">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-sm font-extrabold text-white">Liberar 1 Hora Grátis</span>
+            <span id="adQuotaBadge" class="text-xs font-mono font-bold text-blue-400">0/5 hoje</span>
+          </div>
+          <p class="text-xs text-slate-400 mb-3">Assista a um vídeo curto para desbloquear todos os recursos PRO por 60 minutos (até 5 vezes por dia).</p>
+          <button id="watchAdBtn" onclick="startRewardedAd()"
+            class="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-sm shadow-lg transition flex items-center justify-center gap-2">
+            <span>▶ Assistir Vídeo (1h de Premium)</span>
+          </button>
+          <div id="adProgressContainer" class="hidden mt-2">
+            <div class="text-xs text-center text-amber-400 font-bold mb-1" id="adCountdownText">Reproduzindo anúncio... 3s</div>
+            <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+              <div id="adProgressBar" class="h-full bg-amber-400 w-0 transition-all duration-300"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Option 2: Google Play Subscription / Lifetime -->
+        <div class="grid grid-cols-2 gap-2.5">
+          <button onclick="activatePermanentPremium('Mensal')" class="p-3 rounded-2xl bg-dsp-bg hover:bg-slate-800 border border-amber-500/40 text-left transition">
+            <div class="text-[11px] font-bold text-amber-400">GOOGLE PLAY</div>
+            <div class="text-sm font-extrabold text-white">Assinatura Mensal</div>
+            <div class="text-xs text-slate-400 mt-0.5">R$ 9,90 / mês</div>
+          </button>
+          <button onclick="activatePermanentPremium('Definitiva')" class="p-3 rounded-2xl bg-gradient-to-br from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-left text-slate-950 shadow-lg transition">
+            <div class="text-[11px] font-extrabold uppercase">Pagamento Único</div>
+            <div class="text-sm font-extrabold">Versão Definitiva</div>
+            <div class="text-xs font-bold opacity-90 mt-0.5">R$ 29,90 vitalício</div>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hidden HTML5 Audio Element for Local Files -->
+  <audio id="htmlAudioPlayer" crossorigin="anonymous"></audio>
+
+  <script>
+    /**
+     * ============================================================================
+     * PRODSP AUDIO ENGINE & APPLICATION STATE
+     * ============================================================================
+     */
+    const STATE_KEY = 'prodsp_player_state_v1';
+
+    // Default Parametric EQ 5 Bands (20Hz - 20kHz)
+    const defaultEqBands = [
+      { id: 0, label: 'SUB / LOW', freq: 55, gain: 0, q: 1.2, type: 'peaking' },
+      { id: 1, label: 'LOW-MID',   freq: 220, gain: 0, q: 1.4, type: 'peaking' },
+      { id: 2, label: 'MID',       freq: 1000, gain: 0, q: 1.5, type: 'peaking' },
+      { id: 3, label: 'HIGH-MID',  freq: 4200, gain: 0, q: 1.4, type: 'peaking' },
+      { id: 4, label: 'AIR / HIGH',freq: 12500, gain: 0, q: 1.0, type: 'peaking' }
+    ];
+
+    // Built-in Demo Folders & Synthesized Hi-Fi Tracks (Works offline without external files!)
+    const builtInFolders = [
+      {
+        name: '01 - Demonstração Áudio Hi-Fi (Memória)',
+        source: 'Memória Interna',
+        tracks: [
+          { id: 'demo-1', title: 'Teste Subgrave & Harmônicos (55Hz)', artist: 'ProDSP Synth Generator', format: '24-BIT DSP', duration: 90, isSynth: true, synthMode: 'bass' },
+          { id: 'demo-2', title: 'Groove Eletrônico & Percussão Stereo', artist: 'ProDSP Audio Lab', format: '24-BIT DSP', duration: 120, isSynth: true, synthMode: 'groove' },
+          { id: 'demo-3', title: 'Varredura Acústica & Agudos Cristalinos', artist: 'ProDSP Reference', format: '24-BIT DSP', duration: 95, isSynth: true, synthMode: 'ambient' }
+        ]
+      },
+      {
+        name: '02 - Pendrive OTG • Som Automotivo',
+        source: 'Pendrive OTG',
+        tracks: [
+          { id: 'otg-1', title: 'Grave Automotivo SPL (45Hz-80Hz)', artist: 'OTG Car Audio Demo', format: 'OTG FLAC', duration: 110, isSynth: true, synthMode: 'spl' },
+          { id: 'otg-2', title: 'Sinfonia Sintética L/R Stereo Check', artist: 'OTG Reference Track', format: 'OTG WAV', duration: 105, isSynth: true, synthMode: 'stereo' }
+        ]
+      }
+    ];
+
+    let appState = {
+      folders: [...builtInFolders],
+      currentFolderIndex: 0,
+      currentTrackIndex: 0,
+      isPlaying: false,
+      volumeDb: -6.0,         // -40.0 dB to +10.0 dB
+      loudnessEnabled: false,
+      shuffle: false,
+      repeatMode: 'all',      // 'off' | 'all' | 'one'
+      handedness: 'right',    // 'right' (Destro) | 'left' (Canhoto)
+      otgConnected: true,
+      eqBands: JSON.parse(JSON.stringify(defaultEqBands)),
+      // Premium & Ad Simulation
+      isPermanentPro: false,
+      proExpiresAt: 0,
+      adsWatchedToday: 0,
+      adsDate: new Date().toDateString()
+    };
+
+    // Web Audio API Nodes
+    let audioCtx = null;
+    let mediaElementSource = null;
+    let eqFilters = [];
+    let loudnessLowFilter = null;
+    let loudnessHighFilter = null;
+    let masterGainNode = null;
+    let splitterNode = null;
+    let analyserMain = null;
+    let analyserL = null;
+    let analyserR = null;
+
+    // Built-in Synth Engine State
+    let synthInterval = null;
+    let synthStep = 0;
+    let synthElapsed = 0;
+    let synthTimerInterval = null;
+
+    // VU Meter Peak Hold State
+    const VU_SEGMENTS = 24;
+    let peakL = 0;
+    let peakR = 0;
+    let peakHoldTimeL = 0;
+    let peakHoldTimeR = 0;
+
+    const audioEl = document.getElementById('htmlAudioPlayer');
+
+    /**
+     * ============================================================================
+     * INITIALIZATION & PERSISTENCE ("Continua de onde parou")
+     * ============================================================================
+     */
+    window.onload = function () {
+      loadSavedState();
+      buildVuLedDom();
+      applyHandednessLayout();
+      updatePremiumUI();
+      updateVolumeUI();
+      updateLoudnessUI();
+      updateTransportButtonsUI();
+      loadTrack(appState.currentFolderIndex, appState.currentTrackIndex, false);
+      renderEqModalBands();
+      setupFaderInteractions();
+      setupKeyboardShortcuts();
+      startVisualLoop();
+    };
+
+    function loadSavedState() {
+      try {
+        const raw = localStorage.getItem(STATE_KEY);
+        if (!raw) return;
+        const saved = JSON.parse(raw);
+        if (typeof saved.volumeDb === 'number') appState.volumeDb = Math.max(-40, Math.min(10, saved.volumeDb));
+        if (typeof saved.loudnessEnabled === 'boolean') appState.loudnessEnabled = saved.loudnessEnabled;
+        if (typeof saved.shuffle === 'boolean') appState.shuffle = saved.shuffle;
+        if (saved.repeatMode) appState.repeatMode = saved.repeatMode;
+        if (saved.handedness) appState.handedness = saved.handedness;
+        if (Array.isArray(saved.eqBands) && saved.eqBands.length === 5) appState.eqBands = saved.eqBands;
+        if (typeof saved.isPermanentPro === 'boolean') appState.isPermanentPro = saved.isPermanentPro;
+        if (typeof saved.proExpiresAt === 'number') appState.proExpiresAt = saved.proExpiresAt;
+
+        const today = new Date().toDateString();
+        if (saved.adsDate === today) {
+          appState.adsWatchedToday = saved.adsWatchedToday || 0;
+        } else {
+          appState.adsWatchedToday = 0;
+          appState.adsDate = today;
+        }
+
+        if (typeof saved.currentFolderIndex === 'number' && saved.currentFolderIndex < appState.folders.length) {
+          appState.currentFolderIndex = saved.currentFolderIndex;
+        }
+        if (typeof saved.currentTrackIndex === 'number') {
+          const folder = appState.folders[appState.currentFolderIndex];
+          if (folder && saved.currentTrackIndex < folder.tracks.length) {
+            appState.currentTrackIndex = saved.currentTrackIndex;
+          }
+        }
+        document.getElementById('resumeStatusText').textContent = 'Última sessão restaurada • Pronto para tocar';
+      } catch (e) {
+        console.warn('Falha ao restaurar sessão:', e);
+      }
+    }
+
+    function saveState() {
+      try {
+        const toSave = {
+          currentFolderIndex: appState.currentFolderIndex,
+          currentTrackIndex: appState.currentTrackIndex,
+          volumeDb: appState.volumeDb,
+          loudnessEnabled: appState.loudnessEnabled,
+          shuffle: appState.shuffle,
+          repeatMode: appState.repeatMode,
+          handedness: appState.handedness,
+          eqBands: appState.eqBands,
+          isPermanentPro: appState.isPermanentPro,
+          proExpiresAt: appState.proExpiresAt,
+          adsWatchedToday: appState.adsWatchedToday,
+          adsDate: appState.adsDate
+        };
+        localStorage.setItem(STATE_KEY, JSON.stringify(toSave));
+      } catch (e) {}
+    }
+
+    /**
+     * ============================================================================
+     * WEB AUDIO API GRAPH (5-Band Parametric EQ + Dynamic Loudness + dB Gain + VU)
+     * ============================================================================
+     */
+    function initAudioGraph() {
+      if (audioCtx) {
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        return;
+      }
+
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AudioContextClass();
+
+      // 1. Create 5 Parametric BiquadFilterNodes
+      eqFilters = appState.eqBands.map(band => {
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = 'peaking';
+        filter.frequency.value = band.freq;
+        filter.gain.value = band.gain;
+        filter.Q.value = band.q;
+        return filter;
+      });
+
+      // Chain EQ filters in series
+      for (let i = 0; i < eqFilters.length - 1; i++) {
+        eqFilters[i].connect(eqFilters[i + 1]);
+      }
+
+      // 2. Dynamic Loudness Shelf Filters (Bass ~80Hz & Treble ~10kHz)
+      loudnessLowFilter = audioCtx.createBiquadFilter();
+      loudnessLowFilter.type = 'lowshelf';
+      loudnessLowFilter.frequency.value = 85;
+      loudnessLowFilter.gain.value = 0;
+
+      loudnessHighFilter = audioCtx.createBiquadFilter();
+      loudnessHighFilter.type = 'highshelf';
+      loudnessHighFilter.frequency.value = 10000;
+      loudnessHighFilter.gain.value = 0;
+
+      // 3. Master Gain Node (-40 dB to +10 dB)
+      masterGainNode = audioCtx.createGain();
+
+      // 4. Analysers (Main RTA + Stereo Splitter for L and R VU Meters)
+      analyserMain = audioCtx.createAnalyser();
+      analyserMain.fftSize = 2048;
+      analyserMain.smoothingTimeConstant = 0.82;
+
+      splitterNode = audioCtx.createChannelSplitter(2);
+      analyserL = audioCtx.createAnalyser();
+      analyserR = audioCtx.createAnalyser();
+      analyserL.fftSize = 512;
+      analyserR.fftSize = 512;
+
+      // Connect DSP Chain: EQ[4] -> LoudnessLow -> LoudnessHigh -> MasterGain -> Analysers & Destination
+      eqFilters[eqFilters.length - 1].connect(loudnessLowFilter);
+      loudnessLowFilter.connect(loudnessHighFilter);
+      loudnessHighFilter.connect(masterGainNode);
+
+      masterGainNode.connect(analyserMain);
+      masterGainNode.connect(splitterNode);
+      splitterNode.connect(analyserL, 0);
+      splitterNode.connect(analyserR, 1);
+      masterGainNode.connect(audioCtx.destination);
+
+      // Connect HTML5 Audio Element for Local Files
+      mediaElementSource = audioCtx.createMediaElementSource(audioEl);
+      mediaElementSource.connect(eqFilters[0]);
+
+      applyDspGainAndLoudness();
+    }
+
+    /**
+     * Converts dB (-40 to +10) to linear gain and calculates dynamic Loudness curve
+     */
+    function applyDspGainAndLoudness() {
+      if (!audioCtx || !masterGainNode) return;
+
+      // Convert dB to linear amplitude: 10^(dB / 20)
+      const linearGain = appState.volumeDb <= -40 ? 0.003 : Math.pow(10, appState.volumeDb / 20);
+      masterGainNode.gain.setTargetAtTime(linearGain, audioCtx.currentTime, 0.02);
+
+      // Functional Loudness: boosts bass & treble as volume drops below 0 dB
+      let bassBoost = 0;
+      let trebleBoost = 0;
+
+      if (appState.loudnessEnabled && appState.volumeDb < 0) {
+        // Ratio from 0 (at 0dB) to 1 (at -40dB)
+        const attenuationRatio = Math.min(1, Math.abs(appState.volumeDb) / 40);
+        bassBoost = +(attenuationRatio * 11.5).toFixed(1);   // Up to +11.5 dB bass boost at low volume
+        trebleBoost = +(attenuationRatio * 7.5).toFixed(1);  // Up to +7.5 dB treble boost at low volume
+      }
+
+      if (loudnessLowFilter && loudnessHighFilter) {
+        loudnessLowFilter.gain.setTargetAtTime(bassBoost, audioCtx.currentTime, 0.03);
+        loudnessHighFilter.gain.setTargetAtTime(trebleBoost, audioCtx.currentTime, 0.03);
+      }
+
+      const badge = document.getElementById('loudnessBadge');
+      if (appState.loudnessEnabled) {
+        badge.classList.remove('hidden');
+        badge.textContent = `LOUDNESS: Graves +${bassBoost.toFixed(1)}dB | Agudos +${trebleBoost.toFixed(1)}dB`;
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+
+    /**
+     * ============================================================================
+     * BUILT-IN SYNTHESIZER TRACK ENGINE (For instant testing without external files)
+     * ============================================================================
+     */
+    function startSynthPlayback(track) {
+      stopSynthPlayback();
+      initAudioGraph();
+
+      synthStep = 0;
+      const bpm = track.synthMode === 'spl' ? 115 : track.synthMode === 'groove' ? 124 : 96;
+      const stepMs = (60 / bpm / 2) * 1000;
+
+      const triggerNote = () => {
+        if (!appState.isPlaying || !audioCtx) return;
+        const now = audioCtx.currentTime;
+
+        // Kick / Sub-bass oscillator
+        if (synthStep % 4 === 0 || (track.synthMode === 'spl' && synthStep % 8 === 6)) {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          const startFreq = track.synthMode === 'bass' ? 110 : 140;
+          const endFreq = track.synthMode === 'spl' ? 42 : 48;
+          osc.frequency.setValueAtTime(startFreq, now);
+          osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.14);
+
+          gain.gain.setValueAtTime(0.65, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+
+          osc.connect(gain);
+          gain.connect(eqFilters[0]);
+          osc.start(now);
+          osc.stop(now + 0.38);
+        }
+
+        // Melodic Chord / Lead Synth (Stereo panned)
+        const scale = [130.81, 155.56, 174.61, 196.00, 233.08, 261.63, 311.13, 392.00];
+        if (synthStep % 2 === 0) {
+          const noteFreq = scale[(synthStep + (track.synthMode === 'ambient' ? 3 : 0)) % scale.length];
+          const osc = audioCtx.createOscillator();
+          const panner = audioCtx.createStereoPanner();
+          const gain = audioCtx.createGain();
+
+          osc.type = track.synthMode === 'ambient' ? 'triangle' : 'sawtooth';
+          osc.frequency.setValueAtTime(noteFreq, now);
+
+          // Stereo L/R pan movement for stereo VU verification
+          panner.pan.setValueAtTime(Math.sin(synthStep * 0.5) * 0.65, now);
+
+          gain.gain.setValueAtTime(0.14, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+
+          osc.connect(panner);
+          panner.connect(gain);
+          gain.connect(eqFilters[0]);
+          osc.start(now);
+          osc.stop(now + 0.3);
+        }
+
+        // Crisp Hi-Hat (Noise burst for 8kHz - 16kHz RTA & Loudness check)
+        if (synthStep % 2 === 1) {
+          const bufferSize = audioCtx.sampleRate * 0.05;
+          const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+
+          const noise = audioCtx.createBufferSource();
+          noise.buffer = buffer;
+
+          const hp = audioCtx.createBiquadFilter();
+          hp.type = 'highpass';
+          hp.frequency.value = 7500;
+
+          const gain = audioCtx.createGain();
+          gain.gain.setValueAtTime(0.12, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+
+          noise.connect(hp);
+          hp.connect(gain);
+          gain.connect(eqFilters[0]);
+          noise.start(now);
+        }
+
+        synthStep++;
+      };
+
+      triggerNote();
+      synthInterval = setInterval(triggerNote, stepMs);
+
+      synthTimerInterval = setInterval(() => {
+        if (!appState.isPlaying) return;
+        synthElapsed += 0.25;
+        updateProgressUI(synthElapsed, track.duration);
+        if (synthElapsed >= track.duration) {
+          handleTrackEnded();
+        }
+      }, 250);
+    }
+
+    function stopSynthPlayback() {
+      if (synthInterval) clearInterval(synthInterval);
+      if (synthTimerInterval) clearInterval(synthTimerInterval);
+      synthInterval = null;
+      synthTimerInterval = null;
+    }
+
+    /**
+     * ============================================================================
+     * PLAYBACK, FOLDERS & OTG USB SIMULATION
+     * ============================================================================
+     */
+    function getCurrentFolder() {
+      return appState.folders[appState.currentFolderIndex] || appState.folders[0];
+    }
+
+    function getCurrentTrack() {
+      const folder = getCurrentFolder();
+      return folder.tracks[appState.currentTrackIndex] || folder.tracks[0];
+    }
+
+    function loadTrack(folderIdx, trackIdx, autoPlay = true) {
+      const folder = appState.folders[folderIdx];
+      if (!folder || !folder.tracks.length) return;
+
+      // Check if track belongs to OTG while OTG is disconnected
+      if (folder.source === 'Pendrive OTG' && !appState.otgConnected) {
+        showToast('Pendrive OTG está desconectado! Conecte o OTG para tocar esta pasta.', 'error');
+        return;
+      }
+
+      appState.currentFolderIndex = folderIdx;
+      appState.currentTrackIndex = trackIdx;
+      const track = folder.tracks[trackIdx];
+
+      stopSynthPlayback();
+      audioEl.pause();
+      synthElapsed = 0;
+
+      // Update UI Metadata
+      document.getElementById('folderCounter').textContent = `${folderIdx + 1}/${appState.folders.length}`;
+      document.getElementById('currentFolderName').textContent = folder.name;
+      document.getElementById('trackIndexIndicator').textContent = `Faixa ${trackIdx + 1} de ${folder.tracks.length}`;
+      document.getElementById('sourceTypeIndicator').textContent = folder.source;
+      document.getElementById('trackTitle').textContent = track.title;
+      document.getElementById('trackArtist').textContent = track.artist;
+      document.getElementById('trackFormatBadge').textContent = track.format || 'AUDIO';
+
+      // Album Cover Art or Vinyl Fallback
+      const coverImg = document.getElementById('coverImage');
+      const vinyl = document.getElementById('vinylFallback');
+      if (track.coverUrl) {
+        coverImg.src = track.coverUrl;
+        coverImg.classList.remove('hidden');
+        vinyl.classList.add('hidden');
+      } else {
+        coverImg.classList.add('hidden');
+        vinyl.classList.remove('hidden');
+      }
+
+      if (!track.isSynth && track.url) {
+        audioEl.src = track.url;
+        audioEl.load();
+      } else {
+        updateProgressUI(0, track.duration || 90);
+      }
+
+      saveState();
+      renderLibraryModal();
+
+      if (autoPlay) {
+        playAudio();
+      } else {
+        setPlayingStateUI(false);
+      }
+    }
+
+    function playAudio() {
+      const folder = getCurrentFolder();
+      if (folder.source === 'Pendrive OTG' && !appState.otgConnected) {
+        showToast('Pendrive OTG desconectado! Não é possível reproduzir.', 'error');
+        return;
+      }
+
+      initAudioGraph();
+      const track = getCurrentTrack();
+      appState.isPlaying = true;
+      setPlayingStateUI(true);
+
+      if (track.isSynth) {
+        startSynthPlayback(track);
+      } else {
+        audioEl.play().catch(err => {
+          console.warn('Playback error:', err);
+          setPlayingStateUI(false);
+        });
+      }
+    }
+
+    function pauseAudio() {
+      appState.isPlaying = false;
+      setPlayingStateUI(false);
+      stopSynthPlayback();
+      audioEl.pause();
+    }
+
+    function togglePlayPause() {
+      if (appState.isPlaying) {
+        pauseAudio();
+      } else {
+        playAudio();
+      }
+    }
+
+    function setPlayingStateUI(playing) {
+      const playIcon = document.getElementById('playIcon');
+      const pauseIcon = document.getElementById('pauseIcon');
+      const vinyl = document.getElementById('vinylFallback');
+
+      if (playing) {
+        playIcon.classList.add('hidden');
+        pauseIcon.classList.remove('hidden');
+        vinyl.classList.remove('paused-spin');
+      } else {
+        playIcon.classList.remove('hidden');
+        pauseIcon.classList.add('hidden');
+        vinyl.classList.add('paused-spin');
+      }
+    }
+
+    // Track Ended -> Repeat One, Shuffle, Next Track, or Auto-Advance to Next Folder!
+    function handleTrackEnded() {
+      if (appState.repeatMode === 'one') {
+        loadTrack(appState.currentFolderIndex, appState.currentTrackIndex, true);
+        return;
+      }
+      nextTrack(true);
+    }
+
+    function nextTrack(fromAutoEnd = false) {
+      const folder = getCurrentFolder();
+      if (appState.shuffle && folder.tracks.length > 1) {
+        let randIdx = Math.floor(Math.random() * folder.tracks.length);
+        if (randIdx === appState.currentTrackIndex) randIdx = (randIdx + 1) % folder.tracks.length;
+        loadTrack(appState.currentFolderIndex, randIdx, true);
+        return;
+      }
+
+      if (appState.currentTrackIndex + 1 < folder.tracks.length) {
+        loadTrack(appState.currentFolderIndex, appState.currentTrackIndex + 1, true);
+      } else {
+        // Reached end of current folder -> Automatically move to next folder!
+        const nextFolderIdx = (appState.currentFolderIndex + 1) % appState.folders.length;
+        if (nextFolderIdx === 0 && appState.repeatMode === 'off' && fromAutoEnd) {
+          pauseAudio();
+          showToast('Fim da lista de pastas.', 'info');
+          return;
+        }
+        showToast(`Avançando para a pasta: ${appState.folders[nextFolderIdx].name}`, 'info');
+        loadTrack(nextFolderIdx, 0, true);
+      }
+    }
+
+    function prevTrack() {
+      const track = getCurrentTrack();
+      const currentPos = track.isSynth ? synthElapsed : audioEl.currentTime;
+
+      // If more than 3 seconds into song, restart current song
+      if (currentPos > 3) {
+        if (track.isSynth) synthElapsed = 0;
+        else audioEl.currentTime = 0;
+        return;
+      }
+
+      if (appState.currentTrackIndex > 0) {
+        loadTrack(appState.currentFolderIndex, appState.currentTrackIndex - 1, true);
+      } else {
+        // At first track of folder -> Go back to previous folder's last track!
+        const prevFolderIdx = (appState.currentFolderIndex - 1 + appState.folders.length) % appState.folders.length;
+        const prevFolder = appState.folders[prevFolderIdx];
+        showToast(`Voltando para a pasta: ${prevFolder.name}`, 'info');
+        loadTrack(prevFolderIdx, prevFolder.tracks.length - 1, true);
+      }
+    }
+
+    function nextFolder() {
+      const nextIdx = (appState.currentFolderIndex + 1) % appState.folders.length;
+      loadTrack(nextIdx, 0, appState.isPlaying);
+    }
+
+    function prevFolder() {
+      const prevIdx = (appState.currentFolderIndex - 1 + appState.folders.length) % appState.folders.length;
+      loadTrack(prevIdx, 0, appState.isPlaying);
+    }
+
+    function toggleShuffle() {
+      appState.shuffle = !appState.shuffle;
+      updateTransportButtonsUI();
+      saveState();
+      showToast(appState.shuffle ? 'Modo Aleatório (Shuffle) ativado' : 'Modo Aleatório desativado', 'info');
+    }
+
+    function toggleRepeat() {
+      const modes = ['all', 'one', 'off'];
+      const next = modes[(modes.indexOf(appState.repeatMode) + 1) % modes.length];
+      appState.repeatMode = next;
+      updateTransportButtonsUI();
+      saveState();
+    }
+
+    function updateTransportButtonsUI() {
+      const shufBtn = document.getElementById('shuffleBtn');
+      shufBtn.className = appState.shuffle
+        ? 'p-3 rounded-2xl bg-blue-600/20 border border-blue-500 text-blue-400 transition'
+        : 'p-3 rounded-2xl bg-dsp-card border border-dsp-border text-slate-400 hover:text-white transition';
+
+      const repBtn = document.getElementById('repeatBtn');
+      const repBadge = document.getElementById('repeatOneBadge');
+      if (appState.repeatMode === 'off') {
+        repBtn.className = 'p-3 rounded-2xl bg-dsp-card border border-dsp-border text-slate-400 hover:text-white transition relative';
+        repBadge.classList.add('hidden');
+      } else if (appState.repeatMode === 'all') {
+        repBtn.className = 'p-3 rounded-2xl bg-blue-600/20 border border-blue-500 text-blue-400 transition relative';
+        repBadge.classList.add('hidden');
+      } else {
+        repBtn.className = 'p-3 rounded-2xl bg-blue-600/20 border border-blue-500 text-blue-400 transition relative';
+        repBadge.classList.remove('hidden');
+      }
+    }
+
+    // HTML5 Audio Events
+    audioEl.addEventListener('timeupdate', () => {
+      if (!isNaN(audioEl.duration)) {
+        updateProgressUI(audioEl.currentTime, audioEl.duration);
+      }
+    });
+    audioEl.addEventListener('ended', handleTrackEnded);
+
+    function updateProgressUI(current, total) {
+      const pct = total > 0 ? Math.min(100, (current / total) * 100) : 0;
+      document.getElementById('progressBarFill').style.width = `${pct}%`;
+      document.getElementById('currentTimeLabel').textContent = formatTime(current);
+      document.getElementById('totalTimeLabel').textContent = formatTime(total);
+    }
+
+    function seekAudio(event) {
+      const rect = event.currentTarget.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+      const track = getCurrentTrack();
+
+      if (track.isSynth) {
+        synthElapsed = ratio * track.duration;
+        updateProgressUI(synthElapsed, track.duration);
+      } else if (!isNaN(audioEl.duration)) {
+        audioEl.currentTime = ratio * audioEl.duration;
+      }
+    }
+
+    function formatTime(sec) {
+      if (!sec || isNaN(sec)) return '00:00';
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    /**
+     * ============================================================================
+     * OTG USB DRIVE CONNECTION SIMULATOR
+     * ============================================================================
+     */
+    function toggleOtgConnection() {
+      appState.otgConnected = !appState.otgConnected;
+      const btn = document.getElementById('otgToggleBtn');
+      const label = document.getElementById('otgStatusLabel');
+
+      if (appState.otgConnected) {
+        btn.className = 'flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-bold border transition bg-emerald-950/50 border-emerald-500/40 text-emerald-400 hover:bg-emerald-900/50';
+        label.textContent = 'OTG CONECTADO';
+        showToast('Pendrive OTG conectado e pronto!', 'success');
+      } else {
+        btn.className = 'flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-bold border transition bg-red-950/60 border-red-500/50 text-red-400 hover:bg-red-900/50';
+        label.textContent = 'OTG DESCONECTADO';
+        // Mandatory rule: If pendrive is disconnected, stop music automatically!
+        if (appState.isPlaying) {
+          pauseAudio();
+        }
+        showToast('Pendrive OTG desconectado — Reprodução pausada automaticamente.', 'error');
+      }
+    }
+
+    /**
+     * ============================================================================
+     * LOCAL FOLDER & FILE PICKER + MULTI-FOLDER SEARCH
+     * ============================================================================
+     */
+    function handleFilesSelected(fileList, isFolderSelection) {
+      if (!fileList || fileList.length === 0) return;
+
+      const audioFiles = Array.from(fileList).filter(f => f.type.startsWith('audio/') || /\.(mp3|wav|flac|ogg|m4a|aac)$/i.test(f.name));
+      if (audioFiles.length === 0) {
+        showToast('Nenhum arquivo de áudio compatível encontrado.', 'error');
+        return;
+      }
+
+      // Group files by folder path if webkitRelativePath exists
+      const folderMap = new Map();
+
+      audioFiles.forEach((file, idx) => {
+        let folderName = 'Arquivos Selecionados';
+        if (file.webkitRelativePath) {
+          const parts = file.webkitRelativePath.split('/');
+          if (parts.length > 1) {
+            folderName = parts.slice(0, -1).join(' / ');
+          }
+        }
+
+        if (!folderMap.has(folderName)) {
+          folderMap.set(folderName, []);
+        }
+
+        const cleanTitle = file.name.replace(/\.[^/.]+$/, '');
+        const ext = (file.name.split('.').pop() || 'AUDIO').toUpperCase();
+
+        folderMap.get(folderName).push({
+          id: `local-${Date.now()}-${idx}`,
+          title: cleanTitle,
+          artist: folderName,
+          format: ext,
+          url: URL.createObjectURL(file),
+          isSynth: false
+        });
+      });
+
+      let firstNewFolderIdx = appState.folders.length;
+      folderMap.forEach((tracks, name) => {
+        appState.folders.push({
+          name: name,
+          source: isFolderSelection ? 'Pasta Local / OTG' : 'Memória Interna',
+          tracks: tracks
+        });
+      });
+
+      showToast(`${audioFiles.length} música(s) carregada(s) em ${folderMap.size} pasta(s)!`, 'success');
+      loadTrack(firstNewFolderIdx, 0, true);
+      closeModal('libraryModal');
+    }
+
+    function renderLibraryModal(searchQuery = '') {
+      const folderContainer = document.getElementById('folderListContainer');
+      const trackContainer = document.getElementById('trackListContainer');
+      const header = document.getElementById('trackListHeader');
+
+      // Render Folder Pills
+      folderContainer.innerHTML = appState.folders.map((folder, idx) => {
+        const active = idx === appState.currentFolderIndex && !searchQuery;
+        return `
+          <button onclick="selectLibraryFolder(${idx})"
+            class="px-3 py-2 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 ${
+              active
+                ? 'bg-blue-600 border-blue-400 text-white shadow-md'
+                : 'bg-dsp-card border-dsp-border text-slate-300 hover:border-slate-500'
+            }">
+            <span>📁 ${folder.name}</span>
+            <span class="px-1.5 py-0.2 rounded bg-black/30 text-[10px]">${folder.tracks.length}</span>
+          </button>
+        `;
+      }).join('');
+
+      // Render Tracks (either Search Results across ALL folders, or current folder)
+      const query = searchQuery.trim().toLowerCase();
+      let itemsToRender = [];
+
+      if (query.length > 0) {
+        header.textContent = `Resultados da busca por "${searchQuery}" em todas as pastas:`;
+        appState.folders.forEach((folder, fIdx) => {
+          folder.tracks.forEach((track, tIdx) => {
+            if (track.title.toLowerCase().includes(query) || track.artist.toLowerCase().includes(query) || folder.name.toLowerCase().includes(query)) {
+              itemsToRender.push({ track, fIdx, tIdx, folderName: folder.name });
+            }
+          });
+        });
+      } else {
+        const currentFolder = getCurrentFolder();
+        header.textContent = `Músicas em: ${currentFolder.name}`;
+        currentFolder.tracks.forEach((track, tIdx) => {
+          itemsToRender.push({ track, fIdx: appState.currentFolderIndex, tIdx, folderName: currentFolder.name });
+        });
+      }
+
+      if (itemsToRender.length === 0) {
+        trackContainer.innerHTML = `<div class="text-center py-6 text-sm text-slate-500">Nenhuma música encontrada.</div>`;
+        return;
+      }
+
+      trackContainer.innerHTML = itemsToRender.map(({ track, fIdx, tIdx, folderName }) => {
+        const isCurrent = fIdx === appState.currentFolderIndex && tIdx === appState.currentTrackIndex;
+        return `
+          <div onclick="loadTrack(${fIdx}, ${tIdx}, true); closeModal('libraryModal');"
+            class="cursor-pointer p-3 rounded-xl border flex items-center justify-between gap-3 transition ${
+              isCurrent
+                ? 'bg-blue-600/20 border-blue-500/60 text-white'
+                : 'bg-dsp-card/70 border-dsp-border hover:bg-slate-800 text-slate-200'
+            }">
+            <div class="min-w-0 flex-1">
+              <div class="font-bold text-sm truncate ${isCurrent ? 'text-blue-400' : 'text-white'}">${track.title}</div>
+              <div class="text-xs text-slate-400 truncate">${track.artist} • 📁 ${folderName}</div>
+            </div>
+            <span class="px-2 py-0.5 rounded bg-black/40 text-[10px] font-mono font-bold text-slate-300 shrink-0">${track.format}</span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function selectLibraryFolder(fIdx) {
+      document.getElementById('modalSearchInput').value = '';
+      document.getElementById('quickSearchInput').value = '';
+      appState.currentFolderIndex = fIdx;
+      renderLibraryModal();
+    }
+
+    function handleSearch(val) {
+      document.getElementById('quickSearchInput').value = val;
+      document.getElementById('modalSearchInput').value = val;
+      renderLibraryModal(val);
+    }
+
+    function openLibraryModal(focusSearch = false) {
+      renderLibraryModal(document.getElementById('quickSearchInput').value);
+      document.getElementById('libraryModal').classList.remove('hidden');
+      if (focusSearch) {
+        setTimeout(() => document.getElementById('modalSearchInput').focus(), 50);
+      }
+    }
+
+    /**
+     * ============================================================================
+     * MASTER dB FADER (-40 dB to +10 dB) & HARDWARE VOLUME SIMULATION
+     * ============================================================================
+     */
+    function isPremiumActive() {
+      return appState.isPermanentPro || Date.now() < appState.proExpiresAt;
+    }
+
+    function setVolumeDb(newDb) {
+      let clamped = Math.max(-40, Math.min(10, parseFloat(newDb.toFixed(1))));
+
+      // Gate +0.1 dB to +10 dB boost as Premium feature
+      if (clamped > 0 && !isPremiumActive()) {
+        clamped = 0;
+        showToast('Reforço acima de 0 dB (até +10 dB) é um recurso PRO!', 'warning');
+        openPremiumModal();
+      }
+
+      appState.volumeDb = clamped;
+      updateVolumeUI();
+      applyDspGainAndLoudness();
+      saveState();
+    }
+
+    function stepVolumeDb(delta) {
+      setVolumeDb(appState.volumeDb + delta);
+    }
+
+    function updateVolumeUI() {
+      const db = appState.volumeDb;
+      const readout = document.getElementById('masterDbValue');
+      const prefix = db > 0 ? '+' : '';
+      readout.textContent = `${prefix}${db.toFixed(1)} dB`;
+
+      if (db > 0) {
+        readout.className = 'font-mono text-xl sm:text-2xl font-extrabold text-amber-400';
+      } else if (db <= -35) {
+        readout.className = 'font-mono text-xl sm:text-2xl font-extrabold text-slate-400';
+      } else {
+        readout.className = 'font-mono text-xl sm:text-2xl font-extrabold text-blue-400';
+      }
+
+      // Map -40 dB -> 0% height (bottom), +10 dB -> 100% height (top)
+      const pct = ((db + 40) / 50) * 100;
+      document.getElementById('faderActiveFill').style.height = `${pct}%`;
+      document.getElementById('faderKnob').style.top = `${100 - pct}%`;
+    }
+
+    function setupFaderInteractions() {
+      const trackArea = document.getElementById('faderTrackArea');
+      let isDragging = false;
+
+      const updateFromPointer = (clientY) => {
+        const rect = trackArea.getBoundingClientRect();
+        const relY = Math.max(0, Math.min(rect.height, clientY - rect.top));
+        const ratioFromBottom = 1 - (relY / rect.height);
+        const db = -40 + ratioFromBottom * 50; // -40 to +10
+        setVolumeDb(db);
+      };
+
+      trackArea.addEventListener('pointerdown', (e) => {
+        isDragging = true;
+        trackArea.setPointerCapture(e.pointerId);
+        updateFromPointer(e.clientY);
+      });
+
+      trackArea.addEventListener('pointermove', (e) => {
+        if (!isDragging) return;
+        updateFromPointer(e.clientY);
+      });
+
+      trackArea.addEventListener('pointerup', (e) => {
+        isDragging = false;
+        trackArea.releasePointerCapture(e.pointerId);
+      });
+    }
+
+    // Hardware Volume Buttons Simulation (ArrowUp / ArrowDown)
+    function setupKeyboardShortcuts() {
+      window.addEventListener('keydown', (e) => {
+        if (e.target.tagName === 'INPUT') return;
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          stepVolumeDb(1.5);
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          stepVolumeDb(-1.5);
+        } else if (e.code === 'Space') {
+          e.preventDefault();
+          togglePlayPause();
+        }
+      });
+    }
+
+    function toggleLoudness() {
+      appState.loudnessEnabled = !appState.loudnessEnabled;
+      updateLoudnessUI();
+      applyDspGainAndLoudness();
+      saveState();
+    }
+
+    function updateLoudnessUI() {
+      const btn = document.getElementById('loudnessBtn');
+      const dot = document.getElementById('loudnessDot');
+      if (appState.loudnessEnabled) {
+        btn.className = 'px-3 py-1 rounded-xl text-xs font-extrabold tracking-wide border transition flex items-center gap-1.5 bg-amber-500/20 border-amber-500/60 text-amber-300 shadow-sm';
+        dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-ping';
+      } else {
+        btn.className = 'px-3 py-1 rounded-xl text-xs font-extrabold tracking-wide border transition flex items-center gap-1.5 bg-dsp-card border-dsp-border text-slate-400 hover:text-white';
+        dot.className = 'w-2 h-2 rounded-full bg-slate-600';
+      }
+    }
+
+    /**
+     * ============================================================================
+     * 5-BAND PARAMETRIC EQUALIZER (20 Hz - 20 kHz)
+     * ============================================================================
+     */
+    function handleOpenEq() {
+      if (!isPremiumActive()) {
+        showToast('O Equalizador Paramétrico de 5 Bandas requer o modo PRO.', 'warning');
+        openPremiumModal();
+        return;
+      }
+      renderEqModalBands();
+      document.getElementById('eqModal').classList.remove('hidden');
+      drawEqCurveOnCanvas(document.getElementById('eqModalCanvas'), true);
+    }
+
+    function renderEqModalBands() {
+      const grid = document.getElementById('eqBandsGrid');
+      grid.innerHTML = appState.eqBands.map((band, idx) => `
+        <div class="bg-dsp-card border border-dsp-border rounded-2xl p-3 flex flex-col gap-3">
+          <div class="flex items-center justify-between border-b border-slate-800 pb-1.5">
+            <span class="text-xs font-extrabold text-blue-400">BANDA ${idx + 1}</span>
+            <span class="text-[10px] font-bold text-slate-400">${band.label}</span>
+          </div>
+
+          <!-- Gain (-12 dB to +12 dB) -->
+          <div>
+            <div class="flex justify-between text-xs font-mono mb-1">
+              <span class="text-slate-400">Ganho</span>
+              <span id="eqGainVal-${idx}" class="font-bold ${band.gain > 0 ? 'text-amber-400' : band.gain < 0 ? 'text-cyan-400' : 'text-white'}">
+                ${band.gain > 0 ? '+' : ''}${band.gain.toFixed(1)} dB
+              </span>
+            </div>
+            <input type="range" min="-12" max="12" step="0.5" value="${band.gain}"
+              oninput="updateEqBand(${idx}, 'gain', this.value)" class="w-full eq-slider">
+          </div>
+
+          <!-- Frequency (20 Hz to 20,000 Hz logarithmic slider) -->
+          <div>
+            <div class="flex justify-between text-xs font-mono mb-1">
+              <span class="text-slate-400">Freq.</span>
+              <span id="eqFreqVal-${idx}" class="font-bold text-white">${formatFreq(band.freq)}</span>
+            </div>
+            <input type="range" min="0" max="1000" step="1" value="${freqToSlider(band.freq)}"
+              oninput="updateEqBand(${idx}, 'freqLog', this.value)" class="w-full eq-slider">
+          </div>
+
+          <!-- Q Factor (0.5 to 10.0) -->
+          <div>
+            <div class="flex justify-between text-xs font-mono mb-1">
+              <span class="text-slate-400">Fator Q</span>
+              <span id="eqQVal-${idx}" class="font-bold text-slate-200">${band.q.toFixed(1)}</span>
+            </div>
+            <input type="range" min="0.5" max="10" step="0.1" value="${band.q}"
+              oninput="updateEqBand(${idx}, 'q', this.value)" class="w-full eq-slider">
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function updateEqBand(idx, param, rawVal) {
+      const band = appState.eqBands[idx];
+      if (param === 'gain') {
+        band.gain = parseFloat(rawVal);
+        const el = document.getElementById(`eqGainVal-${idx}`);
+        el.textContent = `${band.gain > 0 ? '+' : ''}${band.gain.toFixed(1)} dB`;
+        el.className = `font-bold ${band.gain > 0 ? 'text-amber-400' : band.gain < 0 ? 'text-cyan-400' : 'text-white'}`;
+        if (eqFilters[idx]) eqFilters[idx].gain.setTargetAtTime(band.gain, audioCtx.currentTime, 0.015);
+      } else if (param === 'freqLog') {
+        band.freq = Math.round(sliderToFreq(parseFloat(rawVal)));
+        document.getElementById(`eqFreqVal-${idx}`).textContent = formatFreq(band.freq);
+        if (eqFilters[idx]) eqFilters[idx].frequency.setTargetAtTime(band.freq, audioCtx.currentTime, 0.015);
+      } else if (param === 'q') {
+        band.q = parseFloat(rawVal);
+        document.getElementById(`eqQVal-${idx}`).textContent = band.q.toFixed(1);
+        if (eqFilters[idx]) eqFilters[idx].Q.setTargetAtTime(band.q, audioCtx.currentTime, 0.015);
+      }
+
+      saveState();
+      drawEqCurveOnCanvas(document.getElementById('eqModalCanvas'), true);
+    }
+
+    function applyEqPreset(preset) {
+      const presets = {
+        flat:       [0, 0, 0, 0, 0],
+        automotive: [6.5, 2.0, -1.5, 3.0, 5.5],
+        bass:       [8.5, 4.0, 0, 0, 1.5],
+        vocal:      [-2.0, 1.5, 4.5, 3.5, 1.0]
+      };
+      const gains = presets[preset] || presets.flat;
+      appState.eqBands.forEach((b, i) => {
+        b.gain = gains[i];
+        if (eqFilters[i]) eqFilters[i].gain.setTargetAtTime(b.gain, audioCtx.currentTime, 0.02);
+      });
+      renderEqModalBands();
+      drawEqCurveOnCanvas(document.getElementById('eqModalCanvas'), true);
+      saveState();
+    }
+
+    function resetEqFlat() {
+      document.getElementById('eqPresetSelect').value = 'flat';
+      appState.eqBands = JSON.parse(JSON.stringify(defaultEqBands));
+      appState.eqBands.forEach((b, i) => {
+        if (eqFilters[i]) {
+          eqFilters[i].frequency.value = b.freq;
+          eqFilters[i].gain.value = b.gain;
+          eqFilters[i].Q.value = b.q;
+        }
+      });
+      renderEqModalBands();
+      drawEqCurveOnCanvas(document.getElementById('eqModalCanvas'), true);
+      saveState();
+    }
+
+    // Logarithmic frequency mapping (20 Hz to 20,000 Hz)
+    function sliderToFreq(pos) {
+      const minLog = Math.log10(20);
+      const maxLog = Math.log10(20000);
+      return Math.pow(10, minLog + (pos / 1000) * (maxLog - minLog));
+    }
+    function freqToSlider(freq) {
+      const minLog = Math.log10(20);
+      const maxLog = Math.log10(20000);
+      return ((Math.log10(Math.max(20, Math.min(20000, freq))) - minLog) / (maxLog - minLog)) * 1000;
+    }
+    function formatFreq(hz) {
+      return hz >= 1000 ? `${(hz / 1000).toFixed(1)} kHz` : `${Math.round(hz)} Hz`;
+    }
+
+    /**
+     * ============================================================================
+     * REAL-TIME RTA SPECTRUM ANALYZER, EQ CURVE OVERLAY & STEREO LED VU METERS
+     * ============================================================================
+     */
+    function buildVuLedDom() {
+      ['vuMeterL', 'vuMeterR'].forEach(id => {
+        const container = document.getElementById(id);
+        container.innerHTML = '';
+        for (let i = 0; i < VU_SEGMENTS; i++) {
+          const led = document.createElement('div');
+          // Color coding: 0..15 Blue, 16..20 Amber/Yellow, 21..23 Red
+          let offColor = 'bg-blue-950/50';
+          if (i >= 21) offColor = 'bg-red-950/50';
+          else if (i >= 16) offColor = 'bg-amber-950/50';
+
+          led.className = `w-full flex-1 rounded-[2px] transition-colors duration-75 ${offColor}`;
+          led.dataset.index = i;
+          container.appendChild(led);
+        }
+      });
+    }
+
+    function updateStereoVuMeters() {
+      let levelL = 0;
+      let levelR = 0;
+
+      if (appState.isPlaying && analyserL && analyserR) {
+        const dataL = new Uint8Array(analyserL.fftSize);
+        const dataR = new Uint8Array(analyserR.fftSize);
+        analyserL.getByteTimeDomainData(dataL);
+        analyserR.getByteTimeDomainData(dataR);
+
+        let sumL = 0, sumR = 0;
+        for (let i = 0; i < dataL.length; i++) {
+          const normL = (dataL[i] - 128) / 128;
+          const normR = (dataR[i] - 128) / 128;
+          sumL += normL * normL;
+          sumR += normR * normR;
+        }
+        const rmsL = Math.sqrt(sumL / dataL.length);
+        const rmsR = Math.sqrt(sumR / dataR.length);
+
+        // Convert RMS to dB (-40 to +10 dB scale)
+        const dbL = rmsL > 0.0001 ? 20 * Math.log10(rmsL) + 14 : -40;
+        const dbR = rmsR > 0.0001 ? 20 * Math.log10(rmsR) + 14 : -40;
+
+        levelL = Math.max(0, Math.min(VU_SEGMENTS, Math.round(((dbL + 40) / 50) * VU_SEGMENTS)));
+        levelR = Math.max(0, Math.min(VU_SEGMENTS, Math.round(((dbR + 40) / 50) * VU_SEGMENTS)));
+      }
+
+      const now = performance.now();
+      if (levelL >= peakL) { peakL = levelL; peakHoldTimeL = now; }
+      else if (now - peakHoldTimeL > 700) { peakL = Math.max(0, peakL - 0.4); }
+
+      if (levelR >= peakR) { peakR = levelR; peakHoldTimeR = now; }
+      else if (now - peakHoldTimeR > 700) { peakR = Math.max(0, peakR - 0.4); }
+
+      renderLedStrip('vuMeterL', levelL, Math.round(peakL));
+      renderLedStrip('vuMeterR', levelR, Math.round(peakR));
+    }
+
+    function renderLedStrip(containerId, activeCount, peakIdx) {
+      const leds = document.getElementById(containerId).children;
+      for (let i = 0; i < leds.length; i++) {
+        const isLit = i < activeCount || i === peakIdx;
+        if (i >= 21) {
+          leds[i].className = isLit
+            ? 'w-full flex-1 rounded-[2px] bg-red-500 shadow-[0_0_8px_#ef4444]'
+            : 'w-full flex-1 rounded-[2px] bg-red-950/40';
+        } else if (i >= 16) {
+          leds[i].className = isLit
+            ? 'w-full flex-1 rounded-[2px] bg-amber-400 shadow-[0_0_6px_#f59e0b]'
+            : 'w-full flex-1 rounded-[2px] bg-amber-950/40';
+        } else {
+          leds[i].className = isLit
+            ? 'w-full flex-1 rounded-[2px] bg-blue-500 shadow-[0_0_6px_#3b82f6]'
+            : 'w-full flex-1 rounded-[2px] bg-blue-950/40';
+        }
+      }
+    }
+
+    function startVisualLoop() {
+      const rtaCanvas = document.getElementById('rtaCanvas');
+
+      function renderFrame() {
+        updateStereoVuMeters();
+        drawRtaAndEqOverlay(rtaCanvas);
+        requestAnimationFrame(renderFrame);
+      }
+      requestAnimationFrame(renderFrame);
+    }
+
+    function drawRtaAndEqOverlay(canvas) {
+      if (!canvas) return;
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      if (canvas.width !== Math.floor(rect.width * dpr) || canvas.height !== Math.floor(rect.height * dpr)) {
+        canvas.width = Math.floor(rect.width * dpr);
+        canvas.height = Math.floor(rect.height * dpr);
+      }
+
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      // Background Grid Lines
+      ctx.strokeStyle = 'rgba(51, 65, 85, 0.25)';
+      ctx.lineWidth = 1 * dpr;
+      [0.25, 0.5, 0.75].forEach(ratio => {
+        ctx.beginPath();
+        ctx.moveTo(0, h * ratio);
+        ctx.lineTo(w, h * ratio);
+        ctx.stroke();
+      });
+
+      // 1. Draw Live Spectrum Bars (Logarithmic 20Hz - 20kHz)
+      const numBars = 64;
+      const barGap = 2 * dpr;
+      const barWidth = (w - barGap * numBars) / numBars;
+
+      let freqData = null;
+      if (appState.isPlaying && analyserMain && audioCtx) {
+        freqData = new Uint8Array(analyserMain.frequencyBinCount);
+        analyserMain.getByteFrequencyData(freqData);
+      }
+
+      for (let i = 0; i < numBars; i++) {
+        let magnitude = 0;
+        if (freqData && audioCtx) {
+          const logFreq = sliderToFreq((i / numBars) * 1000);
+          const nyquist = audioCtx.sampleRate / 2;
+          const binIndex = Math.min(freqData.length - 1, Math.floor((logFreq / nyquist) * freqData.length));
+          magnitude = freqData[binIndex] / 255;
+        }
+
+        const barH = Math.max(2 * dpr, magnitude * (h * 0.86));
+        const x = i * (barWidth + barGap);
+        const y = h - barH;
+
+        const grad = ctx.createLinearGradient(0, h, 0, 0);
+        grad.addColorStop(0, '#1d4ed8');
+        grad.addColorStop(0.65, '#38bdf8');
+        grad.addColorStop(0.9, '#f59e0b');
+        grad.addColorStop(1, '#ef4444');
+
+        ctx.fillStyle = grad;
+        ctx.fillRect(x, y, barWidth, barH);
+      }
+
+      // 2. Draw Live Parametric EQ Response Curve Overlay
+      drawEqCurveOnCanvas(canvas, false);
+    }
+
+    function drawEqCurveOnCanvas(canvas, clearFirst = true) {
+      if (!canvas) return;
+      const dpr = window.devicePixelRatio || 1;
+      if (clearFirst) {
+        const rect = canvas.getBoundingClientRect();
+        canvas.width = Math.floor(rect.width * dpr);
+        canvas.height = Math.floor(rect.height * dpr);
+      }
+
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width;
+      const h = canvas.height;
+
+      if (clearFirst) {
+        ctx.clearRect(0, 0, w, h);
+        // Center 0dB line
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.3)';
+        ctx.setLineDash([4 * dpr, 4 * dpr]);
+        ctx.beginPath();
+        ctx.moveTo(0, h / 2);
+        ctx.lineTo(w, h / 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // Calculate approximate visual EQ + Loudness frequency response curve
+      ctx.beginPath();
+      ctx.lineWidth = 2.5 * dpr;
+      ctx.strokeStyle = '#f59e0b';
+
+      const steps = 140;
+      for (let s = 0; s <= steps; s++) {
+        const x = (s / steps) * w;
+        const freq = sliderToFreq((s / steps) * 1000);
+        let totalDb = 0;
+
+        // Sum 5 parametric bell curves
+        appState.eqBands.forEach(band => {
+          const octaves = Math.log2(freq / band.freq);
+          const bandwidth = 1 / Math.max(0.3, band.q);
+          const response = band.gain * Math.exp(-0.5 * Math.pow(octaves / (bandwidth * 0.6), 2));
+          totalDb += response;
+        });
+
+        // Add Loudness curve visualization if active
+        if (appState.loudnessEnabled && appState.volumeDb < 0) {
+          const ratio = Math.min(1, Math.abs(appState.volumeDb) / 40);
+          if (freq < 180) totalDb += ratio * 9 * (1 - freq / 180);
+          if (freq > 5000) totalDb += ratio * 6 * Math.min(1, (freq - 5000) / 10000);
+        }
+
+        // Map -15dB..+15dB to canvas height
+        const clampedDb = Math.max(-15, Math.min(15, totalDb));
+        const y = (h / 2) - (clampedDb / 15) * (h * 0.42);
+
+        if (s === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      // Draw Band Handles on Modal EQ Canvas
+      if (clearFirst) {
+        appState.eqBands.forEach((band, idx) => {
+          const x = (freqToSlider(band.freq) / 1000) * w;
+          const y = (h / 2) - (Math.max(-15, Math.min(15, band.gain)) / 15) * (h * 0.42);
+          ctx.fillStyle = '#3b82f6';
+          ctx.beginPath();
+          ctx.arc(x, y, 6 * dpr, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.5 * dpr;
+          ctx.stroke();
+        });
+      }
+    }
+
+    /**
+     * ============================================================================
+     * CONFIG (LEFT/RIGHT HANDEDNESS) & FREE/PREMIUM SIMULATION
+     * ============================================================================
+     */
+    function handleOpenConfig() {
+      if (!isPremiumActive()) {
+        showToast('A tela de Configurações (Modo Canhoto/Destro) é um recurso PRO.', 'warning');
+        openPremiumModal();
+        return;
+      }
+      document.getElementById('configModal').classList.remove('hidden');
+    }
+
+    function setHandedness(side) {
+      appState.handedness = side;
+      applyHandednessLayout();
+      saveState();
+      showToast(side === 'left' ? 'Layout Canhoto ativado (Volume à esquerda)' : 'Layout Destro ativado (Volume à direita)', 'success');
+    }
+
+    function applyHandednessLayout() {
+      const workspace = document.getElementById('mainWorkspace');
+      const btnRight = document.getElementById('btnRightHanded');
+      const btnLeft = document.getElementById('btnLeftHanded');
+
+      if (appState.handedness === 'left') {
+        workspace.classList.remove('lg:flex-row');
+        workspace.classList.add('lg:flex-row-reverse');
+        btnLeft.className = 'py-3 px-3 rounded-xl border font-bold text-sm flex items-center justify-center gap-2 transition bg-blue-600 border-blue-400 text-white';
+        btnRight.className = 'py-3 px-3 rounded-xl border font-bold text-sm flex items-center justify-center gap-2 transition bg-dsp-bg border-dsp-border text-slate-300 hover:text-white';
+      } else {
+        workspace.classList.remove('lg:flex-row-reverse');
+        workspace.classList.add('lg:flex-row');
+        btnRight.className = 'py-3 px-3 rounded-xl border font-bold text-sm flex items-center justify-center gap-2 transition bg-blue-600 border-blue-400 text-white';
+        btnLeft.className = 'py-3 px-3 rounded-xl border font-bold text-sm flex items-center justify-center gap-2 transition bg-dsp-bg border-dsp-border text-slate-300 hover:text-white';
+      }
+    }
+
+    function openPremiumModal() {
+      document.getElementById('adQuotaBadge').textContent = `${appState.adsWatchedToday}/5 hoje`;
+      const watchBtn = document.getElementById('watchAdBtn');
+      if (appState.adsWatchedToday >= 5) {
+        watchBtn.disabled = true;
+        watchBtn.classList.add('opacity-50', 'cursor-not-allowed');
+        watchBtn.innerHTML = '<span>Limite diário atingido (5/5 hoje)</span>';
+      }
+      document.getElementById('premiumModal').classList.remove('hidden');
+    }
+
+    function startRewardedAd() {
+      if (appState.adsWatchedToday >= 5) return;
+      const btn = document.getElementById('watchAdBtn');
+      const progContainer = document.getElementById('adProgressContainer');
+      const progBar = document.getElementById('adProgressBar');
+      const countdownText = document.getElementById('adCountdownText');
+
+      btn.classList.add('hidden');
+      progContainer.classList.remove('hidden');
+
+      let remaining = 3;
+      progBar.style.width = '10%';
+
+      const timer = setInterval(() => {
+        remaining--;
+        progBar.style.width = `${((3 - remaining) / 3) * 100}%`;
+        countdownText.textContent = `Reproduzindo anúncio... ${remaining}s`;
+
+        if (remaining <= 0) {
+          clearInterval(timer);
+          btn.classList.remove('hidden');
+          progContainer.classList.add('hidden');
+          progBar.style.width = '0%';
+
+          appState.adsWatchedToday++;
+          appState.proExpiresAt = Date.now() + 60 * 60 * 1000; // +1 hour
+          saveState();
+          updatePremiumUI();
+          closeModal('premiumModal');
+          showToast('Parabéns! 1 hora de recursos PRO liberada!', 'success');
+        }
+      }, 1000);
+    }
+
+    function activatePermanentPremium(planName) {
+      appState.isPermanentPro = true;
+      saveState();
+      updatePremiumUI();
+      closeModal('premiumModal');
+      showToast(`Licença PRO (${planName}) ativada com sucesso!`, 'success');
+    }
+
+    function updatePremiumUI() {
+      const badge = document.getElementById('premiumBadge');
+      const adBanner = document.getElementById('freeAdBanner');
+
+      if (isPremiumActive()) {
+        adBanner.classList.add('hidden');
+        if (appState.isPermanentPro) {
+          badge.textContent = '★ PRO DEFINITIVO';
+          badge.className = 'text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/50';
+        } else {
+          const minsLeft = Math.max(1, Math.ceil((appState.proExpiresAt - Date.now()) / 60000));
+          badge.textContent = `★ PRO ATIVO (${minsLeft} min)`;
+          badge.className = 'text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/50';
+        }
+      } else {
+        adBanner.classList.remove('hidden');
+        badge.textContent = 'GRÁTIS • LIBERAR PRO';
+        badge.className = 'cursor-pointer text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-amber-400 border border-amber-500/40 hover:bg-slate-700 transition';
+      }
+    }
+
+    function closeModal(modalId) {
+      document.getElementById(modalId).classList.add('hidden');
+    }
+
+    /**
+     * ============================================================================
+     * CUSTOM TOAST NOTIFICATION (Replaces alert() completely)
+     * ============================================================================
+     */
+    let toastTimeout = null;
+    function showToast(msg, type = 'info') {
+      const banner = document.getElementById('toastBanner');
+      const msgEl = document.getElementById('toastMessage');
+      const iconEl = document.getElementById('toastIcon');
+
+      msgEl.textContent = msg;
+
+      const styles = {
+        info: 'bg-slate-900/95 border-blue-500/50 text-blue-100',
+        success: 'bg-emerald-950/95 border-emerald-500/60 text-emerald-100',
+        warning: 'bg-amber-950/95 border-amber-500/60 text-amber-100',
+        error: 'bg-red-950/95 border-red-500/60 text-red-100'
+      };
+
+      const icons = {
+        info: 'ℹ️',
+        success: '✅',
+        warning: '⚡',
+        error: '🔌'
+      };
+
+      banner.className = `fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md px-4 py-3 rounded-2xl shadow-2xl border flex items-center gap-3 transition-all duration-300 ${styles[type] || styles.info}`;
+      iconEl.textContent = icons[type] || 'ℹ️';
+      banner.classList.remove('hidden');
+
+      if (toastTimeout) clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(hideToast, 4000);
+    }
+
+    function hideToast() {
+      document.getElementById('toastBanner').classList.add('hidden');
+    }
+  </script>
+</body>
+</html>
+```
